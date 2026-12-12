@@ -401,3 +401,75 @@ export function detectFootOffsetFromAlpha(
   if (lastRow === -1) return 0;
   return clamp((height - 1 - lastRow) / height, 0, 0.4);
 }
+
+export interface WheelGestureState {
+  acc: number;
+  lastTime: number;
+  lastDir: -1 | 0 | 1;
+  locked: boolean;
+  lockedUntil: number;
+  minAbsAfterLock: number;
+}
+
+export function createWheelGestureState(): WheelGestureState {
+  return {
+    acc: 0,
+    lastTime: 0,
+    lastDir: 0,
+    locked: false,
+    lockedUntil: 0,
+    minAbsAfterLock: 0,
+  };
+}
+
+export function processWheelStep(
+  state: WheelGestureState,
+  delta: number,
+  now: number,
+): -1 | 0 | 1 {
+  if (delta === 0) return 0;
+  const dir: -1 | 1 = delta > 0 ? 1 : -1;
+  const abs = Math.abs(delta);
+  const gap = state.lastTime > 0 ? now - state.lastTime : Infinity;
+  state.lastTime = now;
+
+  if (state.locked) {
+    // During the brief initial lock window, absorb burst/peak events and track decaying magnitude
+    if (now < state.lockedUntil) {
+      state.minAbsAfterLock = abs;
+      state.lastDir = dir;
+      return 0;
+    }
+
+    // Unlock when there is a pause between gestures, a direction reversal,
+    // or a clear fresh acceleration surge above the decaying inertia tail
+    const paused = gap > 120;
+    const reversed = state.lastDir !== 0 && dir !== state.lastDir;
+    const freshSurge = abs >= 16 && abs > state.minAbsAfterLock * 1.6 + 8;
+
+    if (paused || reversed || freshSurge) {
+      state.locked = false;
+      state.acc = 0;
+    } else {
+      state.minAbsAfterLock = Math.min(state.minAbsAfterLock, abs);
+      state.lastDir = dir;
+      return 0;
+    }
+  } else if (gap > 180 || (state.lastDir !== 0 && dir !== state.lastDir)) {
+    state.acc = 0;
+  }
+
+  state.lastDir = dir;
+  state.acc += delta;
+
+  if (Math.abs(state.acc) > 45) {
+    const step: -1 | 1 = state.acc > 0 ? 1 : -1;
+    state.acc = 0;
+    state.locked = true;
+    state.lockedUntil = now + 320;
+    state.minAbsAfterLock = abs;
+    return step;
+  }
+
+  return 0;
+}

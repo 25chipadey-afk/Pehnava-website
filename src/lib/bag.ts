@@ -109,9 +109,45 @@ export function getBagSubtotal(
   return total;
 }
 
+export function getBagBundleSavings(
+  entries: BagEntry[],
+  catalog: NativeCatalog,
+  variantIndex: Map<number, VariantMatch>,
+): { completedLooks: number; savings: number } {
+  const qtyByItemId = new Map<string, number>();
+  for (const entry of entries) {
+    const match = variantIndex.get(entry.id);
+    if (!match) continue;
+    qtyByItemId.set(match.item.id, (qtyByItemId.get(match.item.id) ?? 0) + entry.quantity);
+  }
+
+  const itemById = new Map(catalog.items.map((it) => [it.id, it]));
+  let completedLooks = 0;
+  let savings = 0;
+
+  for (const look of catalog.looks) {
+    if (look.pieces.length < 2) continue;
+    let minSets = Infinity;
+    let lookPrice = 0;
+    for (const piece of look.pieces) {
+      const qty = qtyByItemId.get(piece.itemId) ?? 0;
+      if (qty < minSets) minSets = qty;
+      const item = itemById.get(piece.itemId);
+      if (item) lookPrice += item.price;
+    }
+    if (minSets > 0 && Number.isFinite(minSets) && lookPrice > 0) {
+      completedLooks += minSets;
+      savings += Math.round(lookPrice * 0.1) * minSets;
+    }
+  }
+
+  return { completedLooks, savings };
+}
+
 export function buildShortlistText(
   entries: BagEntry[],
   variantIndex: Map<number, VariantMatch>,
+  catalog: NativeCatalog = NATIVE_CATALOG,
 ): string {
   const parts: string[] = [
     'PEHNAVA RUNWAY — STYLING SHORTLIST',
@@ -128,6 +164,11 @@ export function buildShortlistText(
   }
   const subtotal = getBagSubtotal(entries, variantIndex);
   parts.push(`Reference subtotal: ${formatInr(subtotal)}`);
+  const { savings } = getBagBundleSavings(entries, catalog, variantIndex);
+  if (savings > 0) {
+    parts.push(`Complete-look bundle savings (10%): -${formatInr(savings)}`);
+    parts.push(`Estimated total: ${formatInr(subtotal - savings)}`);
+  }
   return parts.join('\n\n');
 }
 
@@ -332,7 +373,28 @@ export class StylingBagController {
     }
 
     const subtotal = getBagSubtotal(this.entries, index);
-    this.totalEl.textContent = `Reference subtotal ${formatInr(subtotal)}`;
+    const { savings } = this.catalog
+      ? getBagBundleSavings(this.entries, this.catalog, index)
+      : { savings: 0 };
+
+    this.totalEl.replaceChildren();
+    if (savings > 0) {
+      const subLine = document.createElement('span');
+      subLine.className = 'bag-total-sub';
+      subLine.textContent = `Reference subtotal ${formatInr(subtotal)}`;
+
+      const discLine = document.createElement('span');
+      discLine.className = 'bag-total-disc';
+      discLine.textContent = `Complete-look bundle (10% off) −${formatInr(savings)}`;
+
+      const finalLine = document.createElement('strong');
+      finalLine.className = 'bag-total-final';
+      finalLine.textContent = `Estimated total ${formatInr(subtotal - savings)}`;
+
+      this.totalEl.append(subLine, discLine, finalLine);
+    } else {
+      this.totalEl.textContent = `Reference subtotal ${formatInr(subtotal)}`;
+    }
     this.exportBtn.disabled = false;
   }
 

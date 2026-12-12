@@ -13,7 +13,9 @@ import {
   computeRingUnit,
   computeStageMetrics,
   createClassicBodyState,
+  createWheelGestureState,
   detectFootOffsetFromAlpha,
+  processWheelStep,
   shortestLoopDelta,
   shouldCullOffscreen,
   stepClassicBody,
@@ -22,6 +24,7 @@ import {
   type BodyPose,
   type ClassicBodyState,
   type RunwayMode,
+  type WheelGestureState,
 } from './carousel-math';
 
 interface BodySlot {
@@ -120,8 +123,7 @@ export class RunwaySection extends HTMLElement {
   private lastFrameTime = 0;
   private autoplayTimer: number | null = null;
   private resizeTimer: number | null = null;
-  private wheelAcc = 0;
-  private wheelLockedUntil = 0;
+  private wheelState: WheelGestureState = createWheelGestureState();
   private lbCleanupTimer: number | null = null;
   private lbActiveModel: HTMLElement | null = null;
 
@@ -152,6 +154,7 @@ export class RunwaySection extends HTMLElement {
 
   // Bound listeners for cleanup
   private onResizeBound = () => this.handleWindowResize();
+  private onWindowBlurBound = () => this.cancelActiveDrag();
   private onVisChangeBound = () => this.handleVisibilityChange();
   private onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
   private onDocumentKeyDownBound = (e: KeyboardEvent) => this.handleDocumentKeyDown(e);
@@ -166,14 +169,20 @@ export class RunwaySection extends HTMLElement {
   private onPanelPointerEnterBound = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') {
       this.panelHover = true;
-      this.classList.add('is-hover-paused');
+      if (this.playing) {
+        this.classList.add('is-hover-paused');
+        if (this.autoplayTimer !== null) {
+          window.clearTimeout(this.autoplayTimer);
+          this.autoplayTimer = null;
+        }
+      }
     }
   };
   private onPanelPointerLeaveBound = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') {
       this.panelHover = false;
       this.classList.remove('is-hover-paused');
-      if (this.playing) this.restartAutoplay();
+      if (this.playing && !this.engaged) this.restartAutoplay();
     }
   };
   private onPanelPointerOverBound = (e: PointerEvent) => this.handlePanelPointerOver(e);
@@ -262,6 +271,7 @@ export class RunwaySection extends HTMLElement {
     this.stageResizeObserver?.disconnect();
 
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('blur', this.onWindowBlurBound);
     document.removeEventListener('visibilitychange', this.onVisChangeBound);
     document.removeEventListener('keydown', this.onDocumentKeyDownBound);
     this.removeEventListener('keydown', this.onKeyDownBound);
@@ -338,7 +348,7 @@ export class RunwaySection extends HTMLElement {
 
   public closeOverlays(): void {
     if (this.zoomed) this.closePopup(false);
-    if (this.activeSheetCard) this.closeActiveSheet(false);
+    this.closeAllPickers(false);
   }
 
   private syncBagState(entries: BagEntry[]): void {
@@ -441,6 +451,7 @@ export class RunwaySection extends HTMLElement {
 
   private bindEvents(): void {
     window.addEventListener('resize', this.onResizeBound, { passive: true });
+    window.addEventListener('blur', this.onWindowBlurBound);
     document.addEventListener('visibilitychange', this.onVisChangeBound);
     document.addEventListener('keydown', this.onDocumentKeyDownBound);
     this.addEventListener('keydown', this.onKeyDownBound);
@@ -536,7 +547,7 @@ export class RunwaySection extends HTMLElement {
     if (!document.hidden) {
       this.lastFrameTime = 0;
       this.kick();
-      if (this.playing) {
+      if (this.playing && !this.engaged && !this.panelHover) {
         this.restartAutoplay();
       }
     }
@@ -776,15 +787,16 @@ export class RunwaySection extends HTMLElement {
     const prevIndex = this.index;
     const normalized = wrapMod(nextIndex, LOOK_COUNT);
     const changed = normalized !== prevIndex;
+
+    if (!silent) {
+      if (this.zoomed) this.closePopup(false);
+      this.closeAllPickers(false);
+    }
+
     this.index = normalized;
 
     this.updateBodyA11y();
     this.style.setProperty('--rw-progress', ((normalized + 1) / LOOK_COUNT).toFixed(3));
-
-    if (!silent) {
-      if (this.zoomed) this.closePopup(false);
-      if (this.mobile) this.closeActiveSheet(false);
-    }
 
     if (!changed && !silent) {
       this.kick();
@@ -900,8 +912,13 @@ export class RunwaySection extends HTMLElement {
       this.autoplayTimer = null;
     }
     if (state) {
-      this.restartAutoplay();
+      if (this.panelHover) {
+        this.classList.add('is-hover-paused');
+      } else {
+        this.restartAutoplay();
+      }
     } else {
+      this.classList.remove('is-hover-paused');
       this.ticks.forEach((t) => t.classList.remove('is-run'));
     }
   }
@@ -912,7 +929,7 @@ export class RunwaySection extends HTMLElement {
       this.autoplayTimer = null;
     }
     this.ticks.forEach((t) => t.classList.remove('is-run'));
-    if (!this.playing) return;
+    if (!this.playing || this.engaged || this.panelHover) return;
 
     const activeTick = this.ticks[this.index];
     if (activeTick) {
@@ -932,7 +949,7 @@ export class RunwaySection extends HTMLElement {
         !this.engaged
       ) {
         this.next();
-      } else if (this.playing) {
+      } else if (this.playing && !this.engaged && !this.panelHover) {
         this.restartAutoplay();
       }
     }, this.speed);
@@ -1037,7 +1054,7 @@ export class RunwaySection extends HTMLElement {
 
     if (!wasDragging) return;
 
-    this.suppressClickUntil = performance.now() + 60;
+    this.suppressClickUntil = performance.now() + 220;
     const dx = e.clientX - this.dragStartX;
     let vx = 0;
     if (this.dragSamples.length >= 2) {
@@ -1055,6 +1072,26 @@ export class RunwaySection extends HTMLElement {
       : computeDesktopMomentumTarget(from, this.target, vx, this.unit);
 
     this.moveTo(nextTarget);
+  }
+
+  private cancelActiveDrag(): void {
+    if (this.dragPointerId === null && !this.dragging) return;
+    const wasDragging = this.dragging;
+    const pid = this.dragPointerId;
+    this.dragPointerId = null;
+    this.dragging = false;
+    this.dragAbandoned = false;
+    this.classList.remove('is-dragging');
+    if (pid !== null && this.stage.hasPointerCapture?.(pid)) {
+      try {
+        this.stage.releasePointerCapture(pid);
+      } catch {
+        // Ignore release errors
+      }
+    }
+    if (wasDragging) {
+      this.moveTo(Math.round(this.target));
+    }
   }
 
   private handleStagePointerLeave(): void {
@@ -1097,19 +1134,28 @@ export class RunwaySection extends HTMLElement {
 
   private handleStageWheel(e: WheelEvent): void {
     if (this.zoomed) return;
-    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    const scale = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+    const dx = e.deltaX * scale;
+    const dy = e.deltaY * scale;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    const pageCanScrollY = document.documentElement.scrollHeight > window.innerHeight + 2;
+
+    let delta = 0;
+    if (absX > absY) {
+      delta = dx;
+    } else if (!this.mobile && !pageCanScrollY && absY > 0) {
+      delta = dy;
+    } else {
+      return;
+    }
+
     e.preventDefault();
-    const now = performance.now();
-    if (now < this.wheelLockedUntil) return;
-    this.wheelAcc += e.deltaX;
-    if (Math.abs(this.wheelAcc) > 45) {
-      if (this.wheelAcc > 0) {
-        this.next();
-      } else {
-        this.prev();
-      }
-      this.wheelAcc = 0;
-      this.wheelLockedUntil = now + 520;
+    const step = processWheelStep(this.wheelState, delta, performance.now());
+    if (step > 0) {
+      this.next();
+    } else if (step < 0) {
+      this.prev();
     }
   }
 
@@ -1121,6 +1167,11 @@ export class RunwaySection extends HTMLElement {
     if (this.activeSheetCard) {
       e.preventDefault();
       this.closeActiveSheet(true);
+      return;
+    }
+    if (this.querySelector('.rw__item.is-picking')) {
+      e.preventDefault();
+      this.closeAllPickers(true);
       return;
     }
     if (this.zoomed) {
@@ -1279,7 +1330,19 @@ export class RunwaySection extends HTMLElement {
     const addBtn = target.closest<HTMLElement>('[data-rw-add], [data-rw-pick-trigger]');
     if (addBtn) {
       const card = addBtn.closest<HTMLElement>('[data-rw-card]');
-      if (card) this.toggleCardPicker(card);
+      if (card) {
+        const directId = Number(card.dataset.variantId);
+        if (
+          addBtn.hasAttribute('data-rw-add') &&
+          Number.isSafeInteger(directId) &&
+          directId > 0 &&
+          !card.classList.contains('is-picking')
+        ) {
+          void this.addDirectCard(card, directId);
+        } else {
+          this.toggleCardPicker(card);
+        }
+      }
       return;
     }
 
@@ -1500,6 +1563,16 @@ export class RunwaySection extends HTMLElement {
     this.closeCardPicker(this.activeSheetCard, returnFocus);
   }
 
+  private closeAllPickers(returnFocus: boolean): void {
+    if (this.activeSheetCard) {
+      this.closeActiveSheet(returnFocus);
+    }
+    const openCards = Array.from(this.querySelectorAll<HTMLElement>('.rw__item.is-picking'));
+    openCards.forEach((card, idx) => {
+      this.closeCardPicker(card, returnFocus && idx === openCards.length - 1);
+    });
+  }
+
   private dockAllPickers(): void {
     if (this.activeSheetCard) {
       this.closeCardPicker(this.activeSheetCard, false);
@@ -1576,6 +1649,26 @@ export class RunwaySection extends HTMLElement {
       if (msgEl) msgEl.textContent = this.dataset.msgError || 'Couldn’t add to bag. Please try again.';
       return;
     }
+
+    card.classList.add('is-loading');
+    try {
+      await stylingBag.add([{ id: variantId, quantity: 1 }]);
+      this.markCardAdded(card);
+      if (this.mobile && !this.reducedMotion && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(12);
+      }
+      if (panel) this.checkPanelComplete(panel);
+    } catch {
+      card.classList.remove('is-loading');
+      if (msgEl) msgEl.textContent = this.dataset.msgError || 'Couldn’t add to bag. Please try again.';
+    }
+  }
+
+  private async addDirectCard(card: HTMLElement, variantId: number): Promise<void> {
+    if (card.classList.contains('is-added') || card.classList.contains('is-loading')) return;
+    const panel = card.closest<HTMLElement>('[data-rw-panel]');
+    const msgEl = panel?.querySelector<HTMLElement>('[data-rw-msg]');
+    if (msgEl) msgEl.textContent = '';
 
     card.classList.add('is-loading');
     try {

@@ -14,7 +14,9 @@ import {
   computeRingPose,
   computeStageMetrics,
   createClassicBodyState,
+  createWheelGestureState,
   detectFootOffsetFromAlpha,
+  processWheelStep,
   shortestLoopDelta,
   shouldCullOffscreen,
   stepClassicBody,
@@ -25,6 +27,7 @@ import {
   addItemsToBag,
   buildShortlistText,
   formatInr,
+  getBagBundleSavings,
   getBagCount,
   getBagSubtotal,
   parseStoredBag,
@@ -321,4 +324,61 @@ test('index.html contains all 7 Pehnava looks, 21 pieces, and every referenced l
     assert.ok(fs.existsSync(abs), `Missing asset on disk: ${rel}`);
   }
 });
+
+test('wheel step fires once per swipe through long decaying trackpad inertia and unlocks cleanly for new gestures', () => {
+  const ws = createWheelGestureState();
+  // Realistic single trackpad swipe with acceleration + 1000ms decaying momentum tail
+  const singleSwipeDeltas = [
+    15, 32, 48, 52, 46, 40, 34, 28, 23, 19, 16, 13, 11, 9, 7, 6, 5, 4, 3, 3, 2, 2, 1, 1,
+  ];
+  let steps = 0;
+  let t = 100;
+  for (const d of singleSwipeDeltas) {
+    steps += processWheelStep(ws, d, t);
+    t += 40;
+  }
+  assert.equal(steps, 1, `Expected 1 step for one swipe with inertia, got ${steps}`);
+
+  // Fresh deliberate second swipe surging on top of fading inertia (t still only +40ms from last tail event!)
+  assert.equal(processWheelStep(ws, 30, t), 0);
+  t += 16;
+  assert.equal(processWheelStep(ws, 35, t), 1);
+
+  // Reversing direction after lock window unlocks immediately
+  t += 360;
+  assert.equal(processWheelStep(ws, -60, t), -1);
+
+  // Discrete mouse wheel notches spaced 360ms apart each trigger strictly once
+  const mouse = createWheelGestureState();
+  assert.equal(processWheelStep(mouse, 100, 100), 1);
+  assert.equal(processWheelStep(mouse, 100, 460), 1);
+  assert.equal(processWheelStep(mouse, -100, 820), -1);
+});
+
+test('complete-look 10% bundle savings match displayed bundle discount without altering raw subtotal', () => {
+  const catalog = validateCatalog(NATIVE_CATALOG);
+  const index = indexCatalogVariants(catalog);
+
+  // Partial look (2 of 3 items from Royal Bridal) -> no bundle savings yet
+  let bag = addItemsToBag(
+    [],
+    [
+      { id: 810703, quantity: 1 }, // ₹12,000
+      { id: 810803, quantity: 1 }, // ₹48,000
+    ],
+    index,
+  );
+  assert.deepEqual(getBagBundleSavings(bag, catalog, index), { completedLooks: 0, savings: 0 });
+
+  // Adding the 3rd piece completes Royal Bridal (₹70,000 -> ₹7,000 savings -> ₹63,000)
+  bag = addItemsToBag(bag, [{ id: 810901, quantity: 1 }], index); // ₹10,000
+  assert.equal(getBagSubtotal(bag, index), 70000);
+  assert.deepEqual(getBagBundleSavings(bag, catalog, index), { completedLooks: 1, savings: 7000 });
+
+  const shortlist = buildShortlistText(bag, index, catalog);
+  assert.ok(shortlist.includes('Reference subtotal: ₹70,000'));
+  assert.ok(shortlist.includes('Complete-look bundle savings (10%): -₹7,000'));
+  assert.ok(shortlist.includes('Estimated total: ₹63,000'));
+});
+
 

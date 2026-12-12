@@ -222,11 +222,31 @@ a:focus-visible {
 }
 
 #bag-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
   text-align: right;
   font-size: 15px;
   padding: 12px 0;
   margin: 0;
   font-variant-numeric: tabular-nums;
+}
+
+#bag-total .bag-total-sub {
+  font-size: 12px;
+  color: #66625c;
+}
+
+#bag-total .bag-total-disc {
+  font-size: 12px;
+  color: #151413;
+}
+
+#bag-total .bag-total-final {
+  font-size: 16px;
+  font-weight: 500;
+  color: #151413;
 }
 
 #bag-total:empty {
