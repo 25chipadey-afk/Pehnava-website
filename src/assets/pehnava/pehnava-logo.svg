@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="242" height="58" viewBox="0 0 242 58" fill="none" role="img" aria-label="Pehnava Boutique">
+  <defs>
+    <linearGradient id="pehnava-gold" x1="3" y1="5" x2="38" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D6AA4C" />
+      <stop offset="52%" stop-color="#B8892D" />
+      <stop offset="100%" stop-color="#8F651A" />
+    </linearGradient>
+    <linearGradient id="pehnava-leaf" x1="16" y1="18" x2="37" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0B85E" />
+      <stop offset="100%" stop-color="#A67822" />
+    </linearGradient>
+  </defs>
+
+  <!-- Signature P Paisley-Crown Monogram -->
+  <g>
+    <!-- P Stem & Upper Arch -->
+    <path
+      d="M7.2 52.5C5.1 52.5 3.5 50.9 3.5 48.8V12.2C3.5 7.6 6.8 5 12.2 5H17.8C27.4 5 34.4 9.5 36.8 16.4C33.4 15.1 29.2 14.8 25.1 15.6C23.0 13.0 19.6 11.4 15.2 11.4H13.0C11.4 11.4 10.6 12.2 10.6 13.8V48.8C10.6 50.9 9.1 52.5 7.2 52.5Z"
+      fill="url(#pehnava-gold)"
+    />
+    <!-- Paisley Leaf Bowl of the P -->
+    <path
+      d="M36.8 16.4C38.6 22.8 36.8 30.2 31.4 34.8C26.8 38.6 20.4 39.6 14.8 38.4C15.5 31.6 18.6 25.4 23.8 21.1C27.5 18.1 32.0 16.6 36.8 16.4Z"
+      fill="url(#pehnava-leaf)"
+    />
+    <!-- Subtle Inner Vein Accent -->
+    <path
+      d="M34.8 17.6C29.8 18.8 25.2 21.4 21.6 25.3"
+      stroke="#5C3D0C"
+      stroke-opacity="0.4"
+      stroke-width="0.9"
+      stroke-linecap="round"
+    />
+    <!-- Delicate Crown / Peacock Plume Flourishes -->
+    <g stroke="#4A310A" stroke-width="0.8" stroke-linecap="round" fill="#4A310A">
+      <path d="M12.6 14.2L5.8 12.6" />
+      <circle cx="5.4" cy="12.5" r="0.75" stroke="none" />
+      <path d="M13.2 13.3L7.0 10.0" />
+      <circle cx="6.6" cy="9.8" r="0.75" stroke="none" />
+      <path d="M14.1 12.5L9.1 7.9" />
+      <circle cx="8.8" cy="7.6" r="0.75" stroke="none" />
+      <path d="M15.1 12.0L12.1 6.7" />
+      <circle cx="11.9" cy="6.4" r="0.75" stroke="none" />
+      <path d="M16.2 11.8L15.4 6.4" />
+      <circle cx="15.3" cy="6.0" r="0.7" stroke="none" />
+    </g>
+  </g>
+
+  <!-- Editorial Hairline Rule -->
+  <line x1="48" y1="10" x2="48" y2="48" stroke="#DEDAD4" stroke-width="1" />
+
+  <!-- Wordmark Lockup (Optical Right-Edge Aligned across all OS fonts) -->
+  <text
+    x="59"
+    y="32.5"
+    textLength="178"
+    lengthAdjust="spacing"
+    fill="#151413"
+    font-family="'Didot', 'Bodoni 72', Georgia, 'Liberation Serif', 'Times New Roman', serif"
+    font-size="28"
+    font-weight="400"
+  >PEHNAVA</text>
+
+  <line x1="60" y1="44.5" x2="136" y2="44.5" stroke="#B8892D" stroke-opacity="0.55" stroke-width="0.9" />
+
+  <text
+    x="237"
+    y="48"
+    text-anchor="end"
+    fill="#66625c"
+    font-family="Helvetica, Arial, 'Liberation Sans', sans-serif"
+    font-size="10.2"
+    font-weight="500"
+    letter-spacing="3.8"
+  >BOUTIQUE</text>
+</svg>
